@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartCalc OS | Command Analyzer</title>
+    <style>
+        /* --- Theme Variables --- */
+        :root { 
+            --bg: #0f172a; 
+            --panel: #1e293b; 
+            --accent: #38bdf8; 
+            --text: #f1f5f9; 
+            --subtext: #94a3b8;
+            --cmd-color: #fbbf24;
+            --res-color: #22c55e;
+            --error: #ef4444;
+        }
+
+        /* --- Layout --- */
+        * { box-sizing: border-box; }
+        body { 
+            background: var(--bg); 
+            color: var(--text); 
+            font-family: 'Inter', 'Segoe UI', sans-serif; 
+            display: flex; 
+            height: 100vh; 
+            margin: 0; 
+            overflow: hidden;
+        }
+
+        /* --- Sidebar --- */
+        #sidebar { 
+            width: 320px; 
+            background: rgba(15, 23, 42, 0.8); 
+            border-right: 1px solid #334155; 
+            display: flex; 
+            flex-direction: column;
+            padding: 20px;
+        }
+        #sidebar h3 { margin-top: 0; font-size: 1.2rem; color: var(--accent); }
+        #log-list { flex: 1; overflow-y: auto; }
+        .history-item { 
+            font-size: 0.85rem; 
+            padding: 12px; 
+            border-bottom: 1px solid #334155; 
+            color: var(--subtext);
+            transition: background 0.2s;
+        }
+        .history-item:hover { background: rgba(56, 189, 248, 0.05); }
+
+        /* --- Main Content Area --- */
+        #main { 
+            flex: 1; 
+            display: flex; 
+            flex-direction: column; 
+            padding: 30px; 
+            gap: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+            width: 100%;
+        }
+
+        /* Header / Controls */
+        .controls { display: flex; justify-content: space-between; align-items: center; }
+        .clear-btn { 
+            background: transparent; 
+            color: var(--error); 
+            border: 1px solid var(--error); 
+            padding: 6px 12px; 
+            cursor: pointer; 
+            border-radius: 6px; 
+            font-size: 0.8rem;
+            transition: all 0.2s;
+        }
+        .clear-btn:hover { background: var(--error); color: white; }
+
+        /* Output Console */
+        #output-area { 
+            flex: 1; 
+            overflow-y: auto; 
+            background: var(--panel); 
+            border-radius: 12px; 
+            padding: 25px; 
+            box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+            border: 5px solid #334155;
+            scroll-behavior: smooth;
+        }
+        
+        .entry { margin-bottom: 25px; border-left: 3px solid var(--accent); padding-left: 15px; animation: fadeIn 0.3s ease-out; }
+        .entry .cmd { color: var(--cmd-color); font-weight: 600; font-size: 0.95rem; margin-bottom: 8px; }
+        .entry .res { 
+            white-space: pre-line; 
+            color: var(--res-color); 
+            font-family: 'Fira Code', 'Courier New', monospace; 
+            line-height: 1.6;
+            background: rgba(0,0,0,0.2);
+            padding: 10px;
+            border-radius: 4px;
+        }
+
+        /* Input Area */
+        .input-box { display: flex; gap: 15px; position: relative; }
+        input { 
+            flex: 1; 
+            background: #1e293b; 
+            border: 2px solid #334155; 
+            border-radius: 10px; 
+            padding: 18px; 
+            color: white; 
+            font-size: 1rem; 
+            outline: none; 
+            transition: all 0.3s;
+        }
+        input:focus { border-color: var(--accent); box-shadow: 0 0 15px rgba(56, 189, 248, 0.2); }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+
+<aside id="sidebar">
+    <h3>Activity Log</h3>
+    <div id="log-list"></div>
+</aside>
+
+<main id="main">
+    <div class="controls">
+        <div style="font-size: 0.9rem; color: var(--subtext)">Status: <span style="color:var(--res-color)">● Online</span></div>
+        <button class="clear-btn" onclick="clearLogs()">Clear Console</button>
+    </div>
+
+    <div id="output-area">
+        <div class="entry">
+            <div class="cmd">Smart Command Analayzer</div>
+            <div class="res">Waiting for input... (Try: "step on" or "15 plus 30")</div>
+        </div>
+    </div>
+    
+    <div class="input-box">
+        <input type="text" id="userInput" placeholder="Type a command (e.g., 5*5, convert 10 km to miles, step off)..." autofocus autocomplete="off">
+    </div>
+</main>
+
+<script>
+    const input = document.getElementById('userInput');
+    const outputArea = document.getElementById('output-area');
+    const logList = document.getElementById('log-list');
+
+    // Function for manual UI reset (Button click)
+    function clearLogs() {
+        outputArea.innerHTML = '<div class="entry"><div class="res" style="color: var(--subtext)">Console reset. Ready for new commands.</div></div>';
+        logList.innerHTML = '';
+    }
+
+    // Main Input Handler
+    input.addEventListener('keypress', async (e) => {
+        if (e.key === 'Enter' && input.value.trim() !== "") {
+            const commandValue = input.value;
+            input.value = '';
+            
+            try {
+                // Send to C++ Crow Backend
+                const response = await fetch('/api/execute', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ command: commandValue })
+                });
+
+                if (!response.ok) throw new Error('Network response was not ok');
+
+                const data = await response.json();
+
+                // --- SMART CLEAR CHECK ---
+                if (data.output === "CLEARED_SIGNAL") {
+                    // 1. Wipe the Terminal
+                    outputArea.innerHTML = ''; 
+                    appendEntry("clearhistory", "History and Activity Log cleared.");
+                    // 2. Wipe the Sidebar
+                    logList.innerHTML = ''; 
+                } else {
+                    // Normal behavior
+                    appendEntry(commandValue, data.output);
+                    updateSidebar(commandValue);
+                }
+
+            } catch (err) {
+                appendEntry(commandValue, "Error: Connection lost to backend server.", true);
+            }
+        }
+    });
+
+    function appendEntry(cmd, res, isError = false) {
+        const entryDiv = document.createElement('div');
+        entryDiv.className = 'entry';
+        if(isError) entryDiv.style.borderLeftColor = 'var(--error)';
+
+        // Preserve formatting for steps (newlines)
+        const formattedRes = res.replace(/\n/g, '<br>');
+
+        entryDiv.innerHTML = `
+            <div class="cmd">> ${cmd}</div>
+            <div class="res" style="${isError ? 'color: var(--error)' : ''}">${formattedRes}</div>
+        `;
+        
+        outputArea.appendChild(entryDiv);
+        outputArea.scrollTop = outputArea.scrollHeight;
+    }
+
+    function updateSidebar(cmd) {
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const historyHtml = `
+            <div class="history-item">
+                <strong>${cmd}</strong><br>
+                <small>${time}</small>
+            </div>`;
+        logList.insertAdjacentHTML('afterbegin', historyHtml);
+    }
+</script>
+
+
+</body>
+</html>
